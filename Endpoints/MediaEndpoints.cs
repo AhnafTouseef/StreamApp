@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Extensions.Options;
 using StreamApp.Configuration;
 using StreamApp.Infrastructure.Crawler;
@@ -58,6 +59,18 @@ public static class MediaEndpoints
     private static readonly string[] ForwardResponseHeaders =
         { "Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag" };
 
+    /// <summary>
+    /// Kestrel drops a response whose client reads slower than 240 bytes/s for more than a few seconds while data is waiting to be sent. A video player does exactly that
+    /// on purpose: once it has enough buffered it stops reading the connection for a while. A fast source (ffmpeg copying at 40x, an ISP on the local network) always has
+    /// data waiting, so the connection was cut mid-movie, the player saw "the stream ended early", reconnected (a new ffmpeg, a keyframe lookup) and the viewer saw a stall.
+    /// A media stream is meant to be read at the viewer's pace, so the minimum rate is switched off for these responses (the request is still ended when the viewer leaves).
+    /// </summary>
+    private static void NoMinimumRate(HttpContext ctx)
+    {
+        var feature = ctx.Features.Get<IHttpMinResponseDataRateFeature>();
+        if (feature != null) feature.MinDataRate = null;
+    }
+
     private static async Task StreamAsync(
         int fileId, HttpContext ctx, IMediaLookup lookup, IHttpClientFactory http,
         SourcePolicy policy, ILogger<MediaLog> log)
@@ -66,6 +79,7 @@ public static class MediaEndpoints
         if (url == null) { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return; }
         if (!policy.IsAllowed(url)) { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return; }
 
+        NoMinimumRate(ctx);
         var client = http.CreateClient(StreamClientName);
         var current = new Uri(url);
         HttpResponseMessage? resp = null;
@@ -134,6 +148,7 @@ public static class MediaEndpoints
         // One compatibility stream per viewer and movie: a reconnect, seek or method change replaces the viewer's previous stream at once, even when that one is
         // a half-dead connection the server has not noticed yet (a phone that lost signal, a tunnel that dropped the link). Without this, such a stream
         // would keep its ffmpeg process and its slot until the operating system gives up on the socket, and the viewer's own retry could be refused as "busy".
+        NoMinimumRate(ctx);
         using var lease = await ViewerStreams.StartAsync(s, fileId, ctx.RequestAborted);
         var ct = lease?.Token ?? ctx.RequestAborted;
 

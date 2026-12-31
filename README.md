@@ -326,8 +326,14 @@ Copying the picture (the usual compatibility-mode case) needs no encoder at all.
 
 ## 5. Deployment notes
 - Put it behind a reverse proxy with HTTPS if exposed beyond your LAN. The streaming proxy is not rate-limited.
-- Mixed content: an `https://` StreamApp cannot play `http://` ISP URLs directly; the player automatically falls back to `/media/stream/{id}`
-  (which then carries the traffic through this server).
+- Compatibility streams and the relay are read at the viewer's pace. Kestrel's default "minimum response rate" (240 bytes/s) is switched off for
+  `/media/remux` and `/media/stream`, because a player pauses reading when its buffer is full and Kestrel used to cut such a connection after a few
+  seconds, which showed up as a stall and a reconnect ("the stream ended early") every now and then, most often with a fast source.
+- Direct play comes first, everywhere: the viewer's own browser requests the ISP file itself, so the app server never needs to reach the ISP while
+  compatibility mode is off. This includes an `https://` page (Cloudflare tunnel) with an `http://` ISP URL: the browser decides whether it allows
+  that. Only when the direct load really fails does the player fall back to `/media/stream/{id}` (this server carries the traffic) and then to
+  compatibility mode, and both of those need the server to reach the ISP. If your browser blocks http media on https pages, open the app over
+  plain `http://` or use an https ISP address.
 - Back up `streamapp.db` — it holds categories, sources, manual metadata corrections and scan history. The catalog itself can be rebuilt with a deep scan.
 
 ## Known limitations

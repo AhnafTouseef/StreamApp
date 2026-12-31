@@ -133,8 +133,9 @@
     });
   }
 
-  // An https page (e.g. through a Cloudflare tunnel) may not load an http:// source: the browser blocks it silently, so go straight to the server relay.
-  function directUsable() { return !!cfg.directUrl && !(location.protocol === 'https:' && /^http:/i.test(cfg.directUrl)); }
+  // The viewer's own browser always tries the source itself first, also when the page is https (Cloudflare tunnel) and the source is http://:
+  // whether the browser allows that is its decision, not ours. Only if the load really fails does the chain below move on to the server relay.
+  function directUsable() { return !!cfg.directUrl; }
 
   // A converted stream whose picture is copied can only begin on a keyframe. The server tells where that is, and the sound is then started at the same point,
   // so picture and sound stay together after a seek. (It may start a few seconds before the requested time, as in every player that copies the picture.)
